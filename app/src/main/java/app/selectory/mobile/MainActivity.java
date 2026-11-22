@@ -14,9 +14,6 @@ public class MainActivity extends Activity {
     private WebView web;
     private LinearLayout error;
     private String retryUrl = SITE;
-    private final Button[] tabs = new Button[4];
-    private final String[] routes = {"/", "/career", "/tools", "/brainfind"};
-
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(0xff321344);
@@ -41,21 +38,11 @@ public class MainActivity extends Activity {
         error.addView(retry);
         body.addView(error);
         error.setVisibility(View.GONE);
-        LinearLayout nav = new LinearLayout(this);
-        nav.setBackgroundColor(0xfffaf7fc);
-        String[] labels = {"Home","Exams","Tools","Guides"};
-        for (int i=0;i<labels.length;i++) {
-            final String url = SITE + routes[i];
-            Button tab = new Button(this,null,android.R.attr.borderlessButtonStyle);
-            tab.setText(labels[i]);
-            tab.setAllCaps(false);
-            tab.setOnClickListener(v -> web.loadUrl(url));
-            tabs[i] = tab;
-            nav.addView(tab,new LinearLayout.LayoutParams(0,dp(56),1));
-        }
-        root.addView(nav);
         setContentView(root);
         WebSettings settings = web.getSettings();
+        // Honor the site's responsive viewport and retain the Android mobile user agent.
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(false);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -82,14 +69,6 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
                 error.setVisibility(View.GONE);
-            }
-            @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload) {
-                String path = Uri.parse(url).getPath();
-                for(int i=0;i<tabs.length;i++) {
-                    boolean selected = routes[i].equals(path) || (i>0 && path!=null && path.startsWith(routes[i]+"/"));
-                    tabs[i].setSelected(selected);
-                    tabs[i].setTextColor(selected ? 0xff8920a3 : 0xff51495b);
-                }
             }
             @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError problem) {
                 if(request.isForMainFrame()) {
