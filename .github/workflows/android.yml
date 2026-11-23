@@ -21,3 +21,12 @@ jobs:
           name: Selectory-Android-preview
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - run: pip install --user --break-system-packages websocket-client
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          script: python3 qa/mobile.py

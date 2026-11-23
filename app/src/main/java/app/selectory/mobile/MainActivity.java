@@ -13,6 +13,8 @@ public class MainActivity extends Activity {
     private static final String SITE = "https://selectory.vercel.app";
     private WebView web;
     private LinearLayout error;
+    private static final int PICK_FILE = 42;
+    private ValueCallback<Uri[]> fileCallback;
     private String retryUrl = SITE;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -20,7 +22,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         ProgressBar progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        root.addView(progress,-1,dp(3));
+
         FrameLayout body = new FrameLayout(this);
         root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         web = new WebView(this);
@@ -37,6 +39,7 @@ public class MainActivity extends Activity {
         retry.setOnClickListener(v -> web.loadUrl(retryUrl));
         error.addView(retry);
         body.addView(error);
+        body.addView(progress, new FrameLayout.LayoutParams(-1, dp(2), Gravity.TOP));
         error.setVisibility(View.GONE);
         setContentView(root);
         WebSettings settings = web.getSettings();
@@ -47,7 +50,42 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
+        WebView.setWebContentsDebuggingEnabled(
+                (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0);
+        web.setDownloadListener((url, agent, disposition, mime, length) -> {
+            Uri uri = Uri.parse(url);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                Toast.makeText(this, "This download format is unavailable.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String name = URLUtil.guessFileName(url, disposition, mime).replaceAll("[^\\p{L}\\p{N}._ -]", "_");
+            if (name.equals(".") || name.equals("..") || name.isEmpty()) name = "download";
+            try {
+                android.app.DownloadManager.Request request = new android.app.DownloadManager.Request(uri);
+                request.setTitle(name).addRequestHeader("User-Agent", agent);
+                request.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name);
+                }
+                getSystemService(android.app.DownloadManager.class).enqueue(request);
+                Toast.makeText(this, "Downloading " + name, Toast.LENGTH_SHORT).show();
+            } catch (RuntimeException e) {
+                Toast.makeText(this, "Download could not start.", Toast.LENGTH_SHORT).show();
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                                       FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                try {
+                    startActivityForResult(params.createIntent(), PICK_FILE);
+                } catch (android.content.ActivityNotFoundException e) {
+                    fileCallback.onReceiveValue(null);
+                    fileCallback = null;
+                }
+                return true;
+            }
             @Override public void onProgressChanged(WebView view,int value) {
                 progress.setProgress(value);
                 progress.setVisibility(value==100 ? View.INVISIBLE : View.VISIBLE);
@@ -78,6 +116,22 @@ public class MainActivity extends Activity {
             }
         });
         if(state==null || web.restoreState(state)==null) web.loadUrl(SITE+"/");
+    }
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == PICK_FILE && fileCallback != null) {
+            Uri[] selected = WebChromeClient.FileChooserParams.parseResult(result, data);
+            if (selected != null) {
+                for (Uri uri : selected) {
+                    if (uri == null || !"content".equals(uri.getScheme())) {
+                        selected = null;
+                        break;
+                    }
+                }
+            }
+            fileCallback.onReceiveValue(selected);
+            fileCallback = null;
+        }
     }
     private int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
     @Override public void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
