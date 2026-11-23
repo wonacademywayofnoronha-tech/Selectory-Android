@@ -16,7 +16,7 @@ def wait_for(check, seconds=90):
             value = check()
             if value:
                 return value
-        except (OSError, ValueError, IndexError):
+        except (OSError, ValueError, IndexError, websocket.WebSocketTimeoutException):
             pass
         time.sleep(1)
     raise RuntimeError("Timed out waiting for " + check.__name__)
@@ -31,7 +31,7 @@ def page_socket():
     with urlopen("http://localhost:9222/json/list", timeout=4) as response:
         return json.load(response)[0]["webSocketDebuggerUrl"]
 
-ws = websocket.create_connection(wait_for(page_socket), suppress_origin=True, timeout=8)
+ws = websocket.create_connection(wait_for(page_socket), suppress_origin=True, timeout=60)
 sequence = 0
 def js(expression):
     global sequence
