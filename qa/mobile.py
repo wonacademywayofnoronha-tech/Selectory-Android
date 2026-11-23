@@ -52,7 +52,18 @@ print("Android homepage metrics", metrics, flush=True)
 assert metrics["mobile"] and metrics["width"] < 650
 assert metrics["content"] <= metrics["width"] + 2
 assert js("""!!document.querySelector("main a[href='/tools']")""")
-js("document.querySelector(\"main a[href='/tools']\").click()")
+point = js("""(() => {
+    const link = [...document.querySelectorAll("main a[href='/tools']")].find(a => a.offsetWidth);
+    link.scrollIntoView({block:'center', behavior:'instant'});
+    const r = link.getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2};
+})()""")
+for kind, points in [('touchStart', [point]), ('touchEnd', [])]:
+    sequence += 1
+    ws.send(json.dumps({'id':sequence,'method':'Input.dispatchTouchEvent',
+                        'params':{'type':kind,'touchPoints':points}}))
+    while json.loads(ws.recv()).get('id') != sequence:
+        pass
 wait_for(lambda: js("location.pathname==='/tools' && !!document.querySelector('main h1')"))
 adb("shell","input","keyevent","4")
 wait_for(lambda: js("location.pathname==='/' && !!document.querySelector('main h1')"))
