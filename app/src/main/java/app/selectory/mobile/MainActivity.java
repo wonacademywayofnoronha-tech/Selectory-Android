@@ -106,7 +106,17 @@ public class MainActivity extends Activity {
                             && "/career/login".equals(current.getPath())
                             && ("accounts.google.com".equals(host) || "/auth/v1/authorize".equals(uri.getPath()));
                     if (auth) returnToLogin = current.toString();
-                    try { startActivity(new Intent(Intent.ACTION_VIEW,uri)); }
+                    try {
+                        Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+                        if (auth) {
+                            Bundle extras = new Bundle();
+                            extras.putBinder("android.support.customtabs.extra.SESSION", null);
+                            intent.putExtras(extras);
+                            intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xff321344);
+                            intent.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1);
+                        }
+                        startActivity(intent);
+                    }
                     catch (android.content.ActivityNotFoundException ex) {
                         restoreLogin();
                         Toast.makeText(MainActivity.this,"No app available for this link",Toast.LENGTH_SHORT).show();
