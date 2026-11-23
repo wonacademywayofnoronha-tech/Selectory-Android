@@ -15,9 +15,11 @@ public class MainActivity extends Activity {
     private LinearLayout error;
     private static final int PICK_FILE = 42;
     private ValueCallback<Uri[]> fileCallback;
+    private String returnToLogin;
     private String retryUrl = SITE;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) returnToLogin = state.getString("returnToLogin");
         getWindow().setStatusBarColor(0xff321344);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -98,8 +100,15 @@ public class MainActivity extends Activity {
                 String scheme = uri.getScheme();
                 if ("https".equals(scheme) && "selectory.vercel.app".equalsIgnoreCase(uri.getHost())) return false;
                 if ("https".equals(scheme) || "mailto".equals(scheme) || "tel".equals(scheme)) {
+                    Uri current = Uri.parse(view.getUrl() == null ? "" : view.getUrl());
+                    String host = uri.getHost();
+                    boolean auth = "https".equals(scheme) && "selectory.vercel.app".equals(current.getHost())
+                            && "/career/login".equals(current.getPath())
+                            && ("accounts.google.com".equals(host) || "/auth/v1/authorize".equals(uri.getPath()));
+                    if (auth) returnToLogin = current.toString();
                     try { startActivity(new Intent(Intent.ACTION_VIEW,uri)); }
                     catch (android.content.ActivityNotFoundException ex) {
+                        restoreLogin();
                         Toast.makeText(MainActivity.this,"No app available for this link",Toast.LENGTH_SHORT).show();
                     }
                 }
@@ -133,7 +142,17 @@ public class MainActivity extends Activity {
             fileCallback = null;
         }
     }
+    @Override protected void onResume() {
+        super.onResume();
+        restoreLogin();
+    }
+    private void restoreLogin() {
+        if (returnToLogin == null || web == null) return;
+        String url = returnToLogin;
+        returnToLogin = null;
+        web.loadUrl(url);
+    }
     private int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
-    @Override public void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+    @Override public void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("returnToLogin",returnToLogin); web.saveState(out); }
     @Override public void onBackPressed() { if(web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 }
