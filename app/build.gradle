@@ -2,6 +2,19 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
     namespace 'app.selectory.mobile'
     compileSdk 35
+    signingConfigs {
+        preview {
+            if (System.getenv('SELECTORY_KEYSTORE')) {
+                storeFile file(System.getenv('SELECTORY_KEYSTORE'))
+                storePassword System.getenv('SELECTORY_KEY_PASSWORD')
+                keyAlias 'selectory-preview'
+                keyPassword System.getenv('SELECTORY_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.preview }
+    }
     defaultConfig {
         applicationId 'app.selectory.mobile.preview'
         minSdk 24
