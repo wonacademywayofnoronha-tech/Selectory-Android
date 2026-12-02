@@ -9,6 +9,13 @@ import android.view.View;
 import android.widget.*;
 import android.webkit.*;
 
+import androidx.credentials.*;
+import androidx.credentials.exceptions.*;
+import androidx.webkit.*;
+import com.google.android.libraries.identity.googleid.*;
+import org.json.JSONObject;
+import java.util.Collections;
+
 public class MainActivity extends Activity {
     private static final String SITE = "https://selectory.vercel.app";
     private WebView web;
@@ -54,6 +61,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         WebView.setWebContentsDebuggingEnabled(
                 (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0);
+        installGooglePicker();
         web.setDownloadListener((url, agent, disposition, mime, length) -> {
             Uri uri = Uri.parse(url);
             if (!"https".equalsIgnoreCase(uri.getScheme())) {
@@ -161,6 +169,36 @@ public class MainActivity extends Activity {
         String url = returnToLogin;
         returnToLogin = null;
         web.loadUrl(url);
+    }
+    private void installGooglePicker() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        WebViewCompat.addWebMessageListener(web, "SelectoryGoogle", Collections.singleton(SITE),
+            (view, message, origin, mainFrame, reply) -> {
+                String challenge = message.getData();
+                if (!mainFrame || challenge == null || !challenge.matches("[0-9a-f]{64}")) return;
+                GetSignInWithGoogleOption option = new GetSignInWithGoogleOption.Builder(
+                    "770382244293-0c91dg7bv4iv7q1u6quk7omj3puhv1v4.apps.googleusercontent.com")
+                    .setNonce(challenge).build();
+                GetCredentialRequest request = new GetCredentialRequest.Builder().addCredentialOption(option).build();
+                CredentialManager.create(this).getCredentialAsync(this, request, null, this::runOnUiThread,
+                    new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                        @Override public void onResult(GetCredentialResponse response) {
+                            try {
+                                GoogleIdTokenCredential cred = GoogleIdTokenCredential.createFrom(response.getCredential().getData());
+                                sendGoogleResult(reply, challenge, cred.getIdToken(), false);
+                            } catch (Exception ex) { sendGoogleResult(reply, challenge, null, false); }
+                        }
+                        @Override public void onError(GetCredentialException ex) {
+                            sendGoogleResult(reply, challenge, null, ex instanceof GetCredentialCancellationException);
+                        }
+                    });
+            });
+    }
+    private void sendGoogleResult(JavaScriptReplyProxy reply, String challenge, String token, boolean cancelled) {
+        try {
+            reply.postMessage(new JSONObject().put("challenge",challenge).put("token",token)
+                .put("cancelled",cancelled).toString());
+        } catch (org.json.JSONException ex) { throw new IllegalStateException(ex); }
     }
     private int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
     @Override public void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("returnToLogin",returnToLogin); web.saveState(out); }
