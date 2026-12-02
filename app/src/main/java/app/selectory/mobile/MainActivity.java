@@ -9,10 +9,10 @@ import android.view.View;
 import android.widget.*;
 import android.webkit.*;
 
-import androidx.credentials.*;
-import androidx.credentials.exceptions.*;
 import androidx.webkit.*;
-import com.google.android.libraries.identity.googleid.*;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.auth.api.identity.GetSignInIntentRequest;
+import com.google.android.gms.common.api.ApiException;
 import org.json.JSONObject;
 import java.util.Collections;
 
@@ -146,6 +146,16 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == GOOGLE_PICKER) {
+            if (result != RESULT_OK || data == null) {
+                finishGoogle(null, result == RESULT_CANCELED);
+            } else {
+                try {
+                    finishGoogle(Identity.getSignInClient(this).getSignInCredentialFromIntent(data).getGoogleIdToken(), false);
+                } catch (ApiException | RuntimeException ex) { finishGoogle(null, false); }
+            }
+            return;
+        }
         if (code == PICK_FILE && fileCallback != null) {
             Uri[] selected = WebChromeClient.FileChooserParams.parseResult(result, data);
             if (selected != null) {
@@ -170,35 +180,51 @@ public class MainActivity extends Activity {
         returnToLogin = null;
         web.loadUrl(url);
     }
+    private static final int GOOGLE_PICKER = 43;
+    private JavaScriptReplyProxy googleReply;
+    private String googleChallenge;
+
+    private void finishGoogle(String token, boolean cancelled) {
+        JavaScriptReplyProxy reply = googleReply;
+        String challenge = googleChallenge;
+        googleReply = null;
+        googleChallenge = null;
+        if (reply != null && !isDestroyed()) sendGoogleResult(reply, challenge, token, cancelled);
+    }
+
     private void installGooglePicker() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         WebViewCompat.addWebMessageListener(web, "SelectoryGoogle", Collections.singleton(SITE),
             (view, message, origin, mainFrame, reply) -> {
                 String challenge = message.getData();
                 if (!mainFrame || challenge == null || !challenge.matches("[0-9a-f]{64}")) return;
-                GetSignInWithGoogleOption option = new GetSignInWithGoogleOption.Builder(
-                    "770382244293-0c91dg7bv4iv7q1u6quk7omj3puhv1v4.apps.googleusercontent.com")
-                    .setNonce(challenge).build();
-                GetCredentialRequest request = new GetCredentialRequest.Builder().addCredentialOption(option).build();
-                CredentialManager.create(this).getCredentialAsync(this, request, null, this::runOnUiThread,
-                    new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
-                        @Override public void onResult(GetCredentialResponse response) {
+                if (googleReply != null) {
+                    sendGoogleResult(reply, challenge, null, false);
+                    return;
+                }
+                googleReply = reply;
+                googleChallenge = challenge;
+                try {
+                    GetSignInIntentRequest request = GetSignInIntentRequest.builder()
+                        .setServerClientId("770382244293-0c91dg7bv4iv7q1u6quk7omj3puhv1v4.apps.googleusercontent.com")
+                        .setNonce(challenge).build();
+                    Identity.getSignInClient(this).getSignInIntent(request)
+                        .addOnSuccessListener(intent -> {
+                            if (isFinishing() || isDestroyed()) return;
                             try {
-                                GoogleIdTokenCredential cred = GoogleIdTokenCredential.createFrom(response.getCredential().getData());
-                                sendGoogleResult(reply, challenge, cred.getIdToken(), false);
-                            } catch (Exception ex) { sendGoogleResult(reply, challenge, null, false); }
-                        }
-                        @Override public void onError(GetCredentialException ex) {
-                            sendGoogleResult(reply, challenge, null, ex instanceof GetCredentialCancellationException);
-                        }
-                    });
+                                startIntentSenderForResult(intent.getIntentSender(), GOOGLE_PICKER, null, 0, 0, 0);
+                            } catch (Exception ex) { finishGoogle(null, false); }
+                        })
+                        .addOnFailureListener(ex -> finishGoogle(null, false))
+                        .addOnCanceledListener(() -> finishGoogle(null, true));
+                } catch (RuntimeException ex) { finishGoogle(null, false); }
             });
     }
     private void sendGoogleResult(JavaScriptReplyProxy reply, String challenge, String token, boolean cancelled) {
         try {
             reply.postMessage(new JSONObject().put("challenge",challenge).put("token",token)
                 .put("cancelled",cancelled).toString());
-        } catch (org.json.JSONException ex) { throw new IllegalStateException(ex); }
+        } catch (org.json.JSONException | RuntimeException ex) { android.util.Log.w("Selectory", "Sign-in page closed before delivery"); }
     }
     private int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
     @Override public void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("returnToLogin",returnToLogin); web.saveState(out); }
